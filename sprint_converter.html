@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jira Data Cleaner</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            min-height: 100vh;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            background: linear-gradient(45deg, #3498db, #2c3e50);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .upload-area {
+            border: 3px dashed #3498db;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            background: #f8f9fa;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .upload-area:hover {
+            border-color: #2980b9;
+            background: #e3f2fd;
+            transform: translateY(-2px);
+        }
+        
+        .upload-area.dragover {
+            border-color: #27ae60;
+            background: #d5f5d5;
+        }
+        
+        input[type="file"] {
+            display: none;
+        }
+        
+        .btn {
+            background: linear-gradient(45deg, #3498db, #2980b9);
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.3s ease;
+            margin: 10px;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(52, 152, 219, 0.4);
+        }
+        
+        .btn:disabled {
+            background: #bdc3c7;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+        
+        .status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+        
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        
+        .preview {
+            margin-top: 30px;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            background: white;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+            font-size: 14px;
+        }
+        
+        th {
+            background: linear-gradient(45deg, #34495e, #2c3e50);
+            color: white;
+            font-weight: bold;
+            position: sticky;
+            top: 0;
+        }
+        
+        tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+        
+        tr:hover {
+            background: #e3f2fd;
+        }
+        
+        .table-container {
+            max-height: 400px;
+            overflow-y: auto;
+            border-radius: 8px;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: #e0e0e0;
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(45deg, #3498db, #2980b9);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛠️ Jira Data Cleaner</h1>
+        
+        <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+            <h3>📁 Upload your Jira Export File</h3>
+            <p>Click here or drag and drop your CSV or Excel file</p>
+            <p style="color: #666; font-size: 0.9em;">Supports .csv, .xlsx, .xls files</p>
+        </div>
+        
+        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" />
+        
+        <div class="progress-bar" id="progressBar" style="display: none;">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+        
+        <div id="status"></div>
+        
+        <!-- Sprint Filter Section -->
+        <div id="sprintFilterSection" style="display: none; margin: 20px 0; padding: 20px; background: #f8f9fa; border-radius: 10px; border: 2px solid #e9ecef;">
+            <h3 style="margin-top: 0; color: #2c3e50;">🎯 Sprint Filter</h3>
+            <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+                <label for="sprintSelect" style="font-weight: bold; color: #495057;">Select Sprint Number:</label>
+                <select id="sprintSelect" style="padding: 8px 12px; border: 1px solid #ced4da; border-radius: 5px; font-size: 14px;">
+                    <option value="">All Sprints (No Filter)</option>
+                </select>
+                <button class="btn" onclick="applySprintFilter()" style="background: linear-gradient(45deg, #28a745, #20c997);">
+                    🔍 Apply Filter
+                </button>
+                <span id="sprintFilterStatus" style="font-style: italic; color: #6c757d;"></span>
+            </div>
+            <div style="margin-top: 10px; padding: 10px; background: #e3f2fd; border-radius: 5px; font-size: 13px; color: #0277bd;">
+                <strong>Filter Logic:</strong> Only rows where the selected sprint is the <strong>lowest</strong> sprint number in that row will be extracted.
+                <br><strong>Example:</strong> If a row has "Sprint 10, Sprint 11, Sprint 12" and you select "10", it will be included. If you select "11" or "12", it won't be included.
+            </div>
+        </div>
+
+        <div style="text-align: center;">
+            <button class="btn" id="downloadBtn" disabled onclick="downloadCleanedData()">
+                📥 Download Cleaned Data
+            </button>
+            <button class="btn" id="previewBtn" disabled onclick="showPreview()">
+                👁️ Preview Data
+            </button>
+        </div>
+        
+        <div id="preview" class="preview"></div>
+    </div>
+
+    <script>
+        let cleanedData = null;
+        let originalCleanedData = null; // Store original data before sprint filtering
+        let originalFileName = '';
+        
+        // Function to fix common encoding issues
+        function fixEncodingIssues(text) {
+            if (!text || typeof text !== 'string') return text;
+            
+            // Fix common UTF-8 encoding issues
+            const replacements = {
+                'â€œ': '"',    // Left double quote
+                'â€': '"',     // Right double quote
+                'â€™': "'",     // Right single quote
+                'â€˜': "'",     // Left single quote
+                'â€"': '—',     // Em dash
+                'â€"': '–',     // En dash
+                'â€¦': '...',   // Ellipsis
+                'Â': '',       // Non-breaking space artifacts
+                'Ã¡': 'á',     // á
+                'Ã©': 'é',     // é
+                'Ã­': 'í',     // í
+                'Ã³': 'ó',     // ó
+                'Ãº': 'ú',     // ú
+                'â€¢': '•',     // Bullet point
+                'â„¢': '™',     // Trademark
+                'Â®': '®',      // Registered
+                'Â©': '©'       // Copyright
+            };
+            
+            for (const [bad, good] of Object.entries(replacements)) {
+                text = text.replace(new RegExp(bad, 'g'), good);
+            }
+            
+            return text;
+        }
+
+        // Function to extract sprint numbers from a row
+        function extractSprintNumbers(row) {
+            const sprintNumbers = [];
+            
+            // Look through all columns for sprint data
+            for (const [key, value] of Object.entries(row)) {
+                if (key.toLowerCase().includes('sprint') && value) {
+                    const sprintText = String(value);
+                    // Extract numbers from sprint text like "TBT Sprint 10", "Sprint 11", etc.
+                    const matches = sprintText.match(/sprint\s*(\d+)/gi);
+                    if (matches) {
+                        matches.forEach(match => {
+                            const number = match.match(/(\d+)/);
+                            if (number) {
+                                sprintNumbers.push(parseInt(number[1]));
+                            }
+                        });
+                    }
+                }
+            }
+            
+            return [...new Set(sprintNumbers)].sort((a, b) => a - b); // Remove duplicates and sort
+        }
+
+        // Function to get all unique sprint numbers from the data
+        function getAllSprintNumbers(data) {
+            const allSprints = new Set();
+            
+            data.forEach(row => {
+                const sprintNumbers = extractSprintNumbers(row);
+                sprintNumbers.forEach(num => allSprints.add(num));
+            });
+            
+            return [...allSprints].sort((a, b) => a - b);
+        }
+
+        // Function to populate sprint dropdown
+        function populateSprintDropdown(data) {
+            const sprintSelect = document.getElementById('sprintSelect');
+            const uniqueSprints = getAllSprintNumbers(data);
+            
+            // Clear existing options (except the first "All Sprints" option)
+            while (sprintSelect.children.length > 1) {
+                sprintSelect.removeChild(sprintSelect.lastChild);
+            }
+            
+            // Add sprint options
+            uniqueSprints.forEach(sprintNum => {
+                const option = document.createElement('option');
+                option.value = sprintNum;
+                option.textContent = `Sprint ${sprintNum}`;
+                sprintSelect.appendChild(option);
+            });
+            
+            // Show sprint filter section if sprints are found
+            if (uniqueSprints.length > 0) {
+                document.getElementById('sprintFilterSection').style.display = 'block';
+                document.getElementById('sprintFilterStatus').textContent = `Found ${uniqueSprints.length} different sprints`;
+            }
+        }
+
+        // Function to apply sprint filter
+        function applySprintFilter() {
+            const selectedSprint = document.getElementById('sprintSelect').value;
+            const statusElement = document.getElementById('sprintFilterStatus');
+            
+            if (!originalCleanedData) {
+                statusElement.textContent = 'No data to filter';
+                statusElement.style.color = '#dc3545';
+                return;
+            }
+            
+            if (!selectedSprint) {
+                // No filter selected, show all data
+                cleanedData = [...originalCleanedData];
+                statusElement.textContent = `Showing all ${cleanedData.length} rows (no filter applied)`;
+                statusElement.style.color = '#6c757d';
+                showStatus(`✅ Showing all ${cleanedData.length} rows (no sprint filter)`, 'success');
+                return;
+            }
+            
+            const targetSprintNum = parseInt(selectedSprint);
+            
+            // Filter data based on sprint logic
+            cleanedData = originalCleanedData.filter(row => {
+                const sprintNumbers = extractSprintNumbers(row);
+                
+                if (sprintNumbers.length === 0) {
+                    return false; // No sprint data, exclude
+                }
+                
+                const lowestSprint = Math.min(...sprintNumbers);
+                const hasTargetSprint = sprintNumbers.includes(targetSprintNum);
+                
+                // Include row only if target sprint exists AND is the lowest sprint
+                return hasTargetSprint && lowestSprint === targetSprintNum;
+            });
+            
+            const filteredCount = cleanedData.length;
+            const totalCount = originalCleanedData.length;
+            
+            statusElement.textContent = `Filtered: ${filteredCount} of ${totalCount} rows (Sprint ${selectedSprint} as lowest)`;
+            statusElement.style.color = filteredCount > 0 ? '#28a745' : '#dc3545';
+            
+            showStatus(`🎯 Sprint filter applied: ${filteredCount} rows where Sprint ${selectedSprint} is the lowest sprint`, 
+                      filteredCount > 0 ? 'success' : 'info');
+        }
+        
+        // Column mapping and desired order
+        const columnMapping = {
+            'Issue Type': 'Type',
+            'Issue key': 'Issue key',
+            'Issue id': 'Issue id',
+            'Summary': 'Summary',
+            'Assignee': 'Assignee',
+            'Assignee Id': 'Assignee Id',
+            'Reporter': 'Reporter',
+            'Reporter Id': 'Reporter Id',
+            'Priority': 'Priority',
+            'Status': 'Status',
+            'Resolution': 'Resolution',
+            'Created': 'Created',
+            'Updated': 'Updated',
+            'Due date': 'Due date',
+            'Parent': 'Parent',
+            'Parent key': 'Parent Key',
+            'Parent summary': 'Parent Summary'
+        };
+        
+        const desiredOrder = [
+            'Type', 'Issue key', 'Issue id', 'Summary', 'Assignee', 'Assignee Id',
+            'Reporter', 'Reporter Id', 'Priority', 'Status', 'Resolution',
+            'Created', 'Updated', 'Due date', 'Parent', 'Parent Key', 'Parent Summary'
+        ];
+        
+        // File input handling
+        document.getElementById('fileInput').addEventListener('change', handleFile);
+        
+        // Drag and drop handling
+        const uploadArea = document.querySelector('.upload-area');
+        
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+        
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                document.getElementById('fileInput').files = files;
+                handleFile({ target: { files: files } });
+            }
+        });
+        
+        function showStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.innerHTML = message;
+            statusDiv.className = `status ${type}`;
+            statusDiv.style.display = 'block';
+        }
+        
+        function showProgress(percent) {
+            const progressBar = document.getElementById('progressBar');
+            const progressFill = document.getElementById('progressFill');
+            progressBar.style.display = 'block';
+            progressFill.style.width = percent + '%';
+            
+            if (percent >= 100) {
+                setTimeout(() => {
+                    progressBar.style.display = 'none';
+                }, 1000);
+            }
+        }
+        
+        function handleFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            originalFileName = file.name.replace(/\.[^/.]+$/, "");
+            showStatus('📖 Reading file...', 'info');
+            showProgress(20);
+            
+            const reader = new FileReader();
+            
+            reader.onload = function(e) {
+                showProgress(50);
+                try {
+                    if (file.name.endsWith('.csv')) {
+                        processCsv(e.target.result);
+                    } else {
+                        processExcel(e.target.result);
+                    }
+                } catch (error) {
+                    showStatus('❌ Error processing file: ' + error.message, 'error');
+                    showProgress(0);
+                }
+            };
+            
+            if (file.name.endsWith('.csv')) {
+                reader.readAsText(file);
+            } else {
+                reader.readAsArrayBuffer(file);
+            }
+        }
+        
+        function processCsv(content) {
+            showStatus('🔄 Processing CSV data...', 'info');
+            showProgress(70);
+            
+            // Fix encoding issues in the content before parsing
+            content = fixEncodingIssues(content);
+            
+            Papa.parse(content, {
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    processData(results.data);
+                },
+                error: function(error) {
+                    showStatus('❌ Error parsing CSV: ' + error.message, 'error');
+                    showProgress(0);
+                }
+            });
+        }
+        
+        function processExcel(arrayBuffer) {
+            showStatus('🔄 Processing Excel data...', 'info');
+            showProgress(70);
+            
+            try {
+                const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+                const sheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[sheetName];
+                const data = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                
+                // Convert to array of objects
+                const headers = data[0];
+                const rows = data.slice(1).map(row => {
+                    const obj = {};
+                    headers.forEach((header, index) => {
+                        let value = row[index] || '';
+                        // Fix encoding issues for Excel data too
+                        if (typeof value === 'string') {
+                            value = fixEncodingIssues(value);
+                        }
+                        obj[header] = value;
+                    });
+                    return obj;
+                });
+                
+                processData(rows);
+            } catch (error) {
+                showStatus('❌ Error processing Excel file: ' + error.message, 'error');
+                showProgress(0);
+            }
+        }
+        
+        function processData(data) {
+            showProgress(90);
+            
+            try {
+                // Clean and reorder the data
+                const processedData = data.map(row => {
+                    const cleanRow = {};
+                    
+                    // Map columns according to our desired order
+                    desiredOrder.forEach(targetCol => {
+                        // Find the source column
+                        let sourceValue = '';
+                        
+                        // Check if target column exists directly
+                        if (row[targetCol]) {
+                            sourceValue = row[targetCol];
+                        } else {
+                            // Look for original column name
+                            for (const [originalName, mappedName] of Object.entries(columnMapping)) {
+                                if (mappedName === targetCol && row[originalName]) {
+                                    sourceValue = row[originalName];
+                                    break;
+                                }
+                            }
+                        }
+                        
+                        // Clean the value and fix encoding issues
+                        let cleanValue = String(sourceValue || '').trim();
+                        cleanValue = fixEncodingIssues(cleanValue);
+                        cleanRow[targetCol] = cleanValue;
+                    });
+                    
+                    // Also preserve original sprint columns for filtering
+                    for (const [key, value] of Object.entries(row)) {
+                        if (key.toLowerCase().includes('sprint') && !cleanRow[key]) {
+                            cleanRow[key] = fixEncodingIssues(String(value || '').trim());
+                        }
+                    }
+                    
+                    return cleanRow;
+                });
+                
+                // Store original data before any filtering
+                originalCleanedData = [...processedData];
+                cleanedData = [...processedData];
+                
+                showProgress(100);
+                showStatus(`✅ Successfully processed ${cleanedData.length} rows! Data is ready for download.`, 'success');
+                
+                // Populate sprint dropdown
+                populateSprintDropdown(cleanedData);
+                
+                // Enable buttons
+                document.getElementById('downloadBtn').disabled = false;
+                document.getElementById('previewBtn').disabled = false;
+                
+            } catch (error) {
+                showStatus('❌ Error cleaning data: ' + error.message, 'error');
+                showProgress(0);
+            }
+        }
+        
+        function showPreview() {
+            if (!cleanedData || cleanedData.length === 0) {
+                showStatus('❌ No data to preview', 'error');
+                return;
+            }
+            
+            const previewDiv = document.getElementById('preview');
+            const previewRows = cleanedData.slice(0, 10); // Show first 10 rows
+            const selectedSprint = document.getElementById('sprintSelect').value;
+            
+            let filterInfo = '';
+            if (originalCleanedData && selectedSprint) {
+                filterInfo = `<p><strong>🎯 Sprint Filter:</strong> Showing Sprint ${selectedSprint} as lowest sprint (${cleanedData.length} of ${originalCleanedData.length} total rows)</p>`;
+            } else if (originalCleanedData && !selectedSprint) {
+                filterInfo = '<p><strong>📊 Filter:</strong> No sprint filter applied - showing all rows</p>';
+            }
+            
+            let html = `
+                <h3>📋 Data Preview (First 10 rows)</h3>
+                <p><strong>Total rows in preview:</strong> ${cleanedData.length}</p>
+                ${filterInfo}
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                ${desiredOrder.map(col => `<th>${col}</th>`).join('')}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${previewRows.map(row => `
+                                <tr>
+                                    ${desiredOrder.map(col => {
+                                        let cellValue = row[col] || '';
+                                        // Highlight sprint information if sprint filter is active
+                                        if (selectedSprint && col.toLowerCase().includes('sprint') && cellValue.includes(`Sprint ${selectedSprint}`)) {
+                                            cellValue = cellValue.replace(new RegExp(`(Sprint ${selectedSprint})`, 'gi'), '<mark>$1</mark>');
+                                        }
+                                        return `<td>${cellValue}</td>`;
+                                    }).join('')}
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            
+            previewDiv.innerHTML = html;
+        }
+        
+        function downloadCleanedData() {
+            if (!cleanedData) {
+                showStatus('❌ No data to download', 'error');
+                return;
+            }
+            
+            // Convert to CSV (only include the desired columns, not the extra sprint columns)
+            const csvData = cleanedData.map(row => {
+                const cleanRow = {};
+                desiredOrder.forEach(col => {
+                    cleanRow[col] = row[col] || '';
+                });
+                return cleanRow;
+            });
+            
+            const csv = Papa.unparse(csvData, {
+                columns: desiredOrder
+            });
+            
+            // Add UTF-8 BOM to ensure proper encoding in Excel
+            const csvWithBOM = '\uFEFF' + csv;
+            
+            // Create filename with sprint filter info
+            const selectedSprint = document.getElementById('sprintSelect').value;
+            let filename = `${originalFileName}_cleaned`;
+            if (selectedSprint) {
+                filename += `_sprint${selectedSprint}`;
+            }
+            filename += '.csv';
+            
+            // Create download
+            const blob = new Blob([csvWithBOM], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+            
+            link.setAttribute('href', url);
+            link.setAttribute('download', filename);
+            link.style.visibility = 'hidden';
+            
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            // Show status with filter info
+            let statusMessage = `📥 File downloaded successfully! Character encoding issues have been fixed.`;
+            if (selectedSprint && originalCleanedData) {
+                statusMessage += ` Sprint ${selectedSprint} filter applied (${cleanedData.length} of ${originalCleanedData.length} rows).`;
+            } else if (originalCleanedData) {
+                statusMessage += ` All ${cleanedData.length} rows included.`;
+            }
+            
+            showStatus(statusMessage, 'success');
+        }
+    </script>
+</body>
+</html>
